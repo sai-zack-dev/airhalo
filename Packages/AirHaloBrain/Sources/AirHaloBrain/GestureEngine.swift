@@ -33,6 +33,8 @@ public final class GestureEngine {
     private var lastFilteredPalm: Vec2?
     private var lastTime: Double?
     private var freezeUntil: Double = 0
+    /// Last pointing-mode position sent, so a still hand doesn't resend it every frame.
+    private var lastPointerTarget: Vec2?
 
     // Engage / disengage timers
     private var openPalmSince: Double?
@@ -49,6 +51,7 @@ public final class GestureEngine {
 
     // Scroll
     private var scrollStarted = false
+    private var scrollPoseLostSince: Double?
     private var scrollVelocity: Vec2 = .zero
     private var momentumUntil: Double?
     private var momentumTime: Double = 0
@@ -56,10 +59,14 @@ public final class GestureEngine {
     // Zoom
     private var zoomAnchor: Double?
 
-    // Swipe
-    private struct SwipeSample { var time: Double; var palm: Vec2; var scale: Double }
-    private var swipeSamples: [SwipeSample] = []
-    private var lastSwipe: Double = -.infinity
+    // Flicks
+    private var flick = FlickDetector()
+    private var lastFlick: Double = -.infinity
+    /// The pose flicks are read in (two fingers or open palm) and when it was last seen.
+    private var flickPose: (twoFinger: Bool, seen: Double)?
+    /// A detected flick waits `swipeConfirm` seconds, then fires only if the hand is seen again
+    /// within the next `swipeConfirm` seconds. A hand dropped out of view never is.
+    private var pendingAction: (action: SystemAction, at: Double)?
     private var recentMoves: [(time: Double, delta: Vec2)] = []
 
     public init(settings: BrainSettings = BrainSettings()) {
@@ -128,6 +135,11 @@ public final class GestureEngine {
             fistSince = nil
         }
 
+        if let pending = pendingAction, t >= pending.at {
+            if t - pending.at <= settings.swipeConfirm { commands.append(.action(pending.action)) }
+            pendingAction = nil
+        }
+
         let twoHands = secondary != nil
 
         switch mode {
@@ -151,19 +163,20 @@ public final class GestureEngine {
                 freezeUntil = t + settings.clickFreeze
             } else if settings.scrollEnabled, pose.twoFinger {
                 twoFingerSince = twoFingerSince ?? t
-                if t - twoFingerSince! >= settings.scrollHold {
+                if t - twoFingerSince! >= settings.scrollHold, t - lastFlick >= settings.swipeCooldown {
                     mode = .scrolling
                     scrollStarted = false
                     scrollVelocity = .zero
                     momentumUntil = nil
+                    scrollPoseLostSince = nil
                 }
             } else {
                 twoFingerSince = nil
             }
 
             if mode == .hover {
-                if let swipe = detectSwipe(pose: pose, metrics: metrics, at: t) {
-                    commands += swipe
+                if hoverFlick(pose: pose, metrics: metrics, at: t) {
+                    commands += settleAfterFlick(at: t)
                 } else {
                     commands += movePointer(delta: delta, dt: dt, palm: filtered, aspect: frame.aspect, at: t)
                 }
@@ -201,11 +214,17 @@ public final class GestureEngine {
                 && !metrics.isExtended(.ring, settings: settings)
                 && !metrics.isExtended(.little, settings: settings)
                 && !pose.indexPinched
-            if stillScrolling {
-                commands.append(scroll(delta: delta, dt: dt))
-            } else {
+            scrollPoseLostSince = stillScrolling ? nil : (scrollPoseLostSince ?? t)
+            if let lost = scrollPoseLostSince, t - lost >= settings.poseGrace {
                 commands += endScroll(at: t)
                 mode = .hover
+            } else if detectFlick(metrics, twoFinger: true, at: t) {
+                recentMoves.removeAll()  // the pointer didn't move while scrolling
+                commands += endScroll(at: t, coast: false) + settleAfterFlick(at: t)
+                mode = .hover
+                twoFingerSince = nil
+            } else {
+                commands.append(scroll(delta: delta, dt: dt))
             }
 
         case .zooming:
@@ -216,10 +235,10 @@ public final class GestureEngine {
             }
             let distance = metrics.pinchPoint.distance(to: secondary.pinchPoint)
             if distance > anchor * (1 + settings.zoomStep) {
-                commands.append(.zoom(.zoomIn))
+                commands.append(.action(.zoomIn))
                 zoomAnchor = distance
             } else if distance < anchor * (1 - settings.zoomStep) {
-                commands.append(.zoom(.zoomOut))
+                commands.append(.action(.zoomOut))
                 zoomAnchor = distance
             }
         }
@@ -270,7 +289,8 @@ public final class GestureEngine {
             mode = .hover
             openPalmSince = nil
             freezeUntil = t
-            swipeSamples.removeAll()
+            flick.reset()
+            lastPointerTarget = nil
             return HaloState(mode: .hover)
         }
         return HaloState(mode: .arming, armingProgress: progress)
@@ -285,7 +305,9 @@ public final class GestureEngine {
         lastPrimaryPalm = nil
         primaryClassifier.reset()
         secondaryClassifier.reset()
-        swipeSamples.removeAll()
+        flick.reset()
+        flickPose = nil
+        pendingAction = nil
         return commands
     }
 
@@ -314,7 +336,9 @@ public final class GestureEngine {
         fistSince = nil
         twoFingerSince = nil
         zoomAnchor = nil
-        swipeSamples.removeAll()
+        flick.reset()
+        flickPose = nil
+        pendingAction = nil
         recentMoves.removeAll()
     }
 
@@ -332,6 +356,8 @@ public final class GestureEngine {
             return [.move(dx: move.x, dy: move.y)]
         case .absolute:
             let p = PointerMapper.absolutePosition(palm, aspect: aspect, settings: settings)
+            if let last = lastPointerTarget, p.distance(to: last) < 2e-4 { return [] }  // under half a point
+            lastPointerTarget = p
             travelSinceClick += delta.length * settings.minGain
             return [.moveTo(x: p.x, y: p.y)]
         }
@@ -366,10 +392,10 @@ public final class GestureEngine {
         return .scroll(dx: amount.x, dy: amount.y, phase: phase)
     }
 
-    private func endScroll(at t: Double) -> [Command] {
+    private func endScroll(at t: Double, coast: Bool = true) -> [Command] {
         guard scrollStarted else { return [] }
         scrollStarted = false
-        if settings.scrollMomentum > 0, scrollVelocity.length > 200 {
+        if coast, settings.scrollMomentum > 0, scrollVelocity.length > 200 {
             momentumUntil = t + settings.scrollMomentum
             momentumTime = t
         } else {
@@ -393,41 +419,56 @@ public final class GestureEngine {
         return [.scroll(dx: step.x, dy: step.y, phase: .momentum)]
     }
 
-    // MARK: - Swipe between Spaces
+    // MARK: - Flicks
 
-    /// A fast sideways flick with an open palm. Moving the hand left goes to the
-    /// Space on the right, like swiping a trackpad.
-    private func detectSwipe(pose: Pose, metrics: HandMetrics, at t: Double) -> [Command]? {
-        guard settings.swipeEnabled, pose.openPalm else {
-            swipeSamples.removeAll()
-            return nil
+    /// Open palm → Space / Mission Control flicks; two fingers → back / forward, even before
+    /// scrolling starts. A blurry frame that looks like neither keeps the last pose for `poseGrace`.
+    private func hoverFlick(pose: Pose, metrics: HandMetrics, at t: Double) -> Bool {
+        if pose.openPalm || pose.twoFinger {
+            if flickPose?.twoFinger != pose.twoFinger { flick.reset() }
+            flickPose = (pose.twoFinger, t)
+        } else if let last = flickPose, t - last.seen > settings.poseGrace {
+            flick.reset()
+            flickPose = nil
         }
-        swipeSamples.append(SwipeSample(time: t, palm: metrics.palmCenter, scale: metrics.scale))
-        swipeSamples.removeAll { t - $0.time > settings.swipeWindow }
+        guard let flickPose else { return false }
+        return detectFlick(metrics, twoFinger: flickPose.twoFinger, at: t)
+    }
 
-        guard t - lastSwipe >= settings.swipeCooldown,
-              let first = swipeSamples.first, swipeSamples.count >= 3 else { return nil }
-        let travel = metrics.palmCenter - first.palm
-        let scale = (first.scale + metrics.scale) / 2
-        let elapsed = max(t - first.time, 1e-3)
-        let travelScales = abs(travel.x) / scale
-        guard travelScales >= settings.swipeMinTravel,
-              travelScales / elapsed >= settings.swipeMinSpeed,
-              abs(travel.x) > 2 * abs(travel.y) else { return nil }
+    /// Feeds the flick detector. On a flick, queues its action (see `pendingAction`) and returns true.
+    private func detectFlick(_ metrics: HandMetrics, twoFinger: Bool, at t: Double) -> Bool {
+        let minTravel = twoFinger ? settings.pageSwipeMinTravel : settings.swipeMinTravel
+        guard let direction = flick.add(metrics, minTravel: minTravel, at: t, settings: settings),
+              t - lastFlick >= settings.swipeCooldown,
+              let action = flickAction(direction, twoFinger: twoFinger) else { return false }
+        lastFlick = t
+        flick.reset()
+        pendingAction = (action, t + settings.swipeConfirm)
+        return true
+    }
 
-        lastSwipe = t
-        swipeSamples.removeAll()
-        // The hand is still finishing the flick: keep the pointer still meanwhile.
+    /// Like a trackpad: content follows the hand, so flicking left shows the Space on the right.
+    private func flickAction(_ direction: FlickDetector.Direction, twoFinger: Bool) -> SystemAction? {
+        let s = settings
+        switch (direction, twoFinger) {
+        case (.left, false): return s.swipeEnabled ? .spaceRight : nil
+        case (.right, false): return s.swipeEnabled ? .spaceLeft : nil
+        case (.up, false): return s.overviewSwipeEnabled ? .missionControl : nil
+        case (.down, false): return s.overviewSwipeEnabled ? .appExpose : nil
+        case (.left, true): return s.pageSwipeEnabled ? .forward : nil
+        case (.right, true): return s.pageSwipeEnabled ? .back : nil
+        case (.up, true), (.down, true): return nil  // that's just fast scrolling
+        }
+    }
+
+    /// Keeps the pointer where it was before the flick: undoes what the flick moved
+    /// and holds still while the hand finishes the movement.
+    private func settleAfterFlick(at t: Double) -> [Command] {
         freezeUntil = t + settings.swipeWindow + 0.1
-        // Undo the pointer movement the flick caused, so the pointer stays put.
         let undo = recentMoves.reduce(Vec2.zero) { $0 + $1.delta } * -1
         recentMoves.removeAll()
-        var commands: [Command] = []
-        if undo != .zero, settings.pointerMode == .relative {
-            commands.append(.move(dx: undo.x, dy: undo.y))
-        }
-        commands.append(.switchSpace(travel.x < 0 ? .right : .left))
-        return commands
+        guard undo != .zero, settings.pointerMode == .relative else { return [] }
+        return [.move(dx: undo.x, dy: undo.y)]
     }
 
     // MARK: - Halo

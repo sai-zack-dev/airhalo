@@ -3,16 +3,18 @@ import SwiftUI
 
 struct SettingsView: View {
     @Bindable var model: AppModel
-    @State private var spaceShortcutsOn = Permissions.spaceShortcutsEnabled
+    @State private var shortcutsOn = Permissions.missionControlShortcutsEnabled
 
     var body: some View {
         Form {
             Section("Pointer") {
                 Picker("Mode", selection: $model.settings.brain.pointerMode) {
-                    Text("Trackpad (relative)").tag(PointerMode.relative)
-                    Text("Pointing (absolute)").tag(PointerMode.absolute)
+                    Text("Pointing: pointer goes where your hand is").tag(PointerMode.absolute)
+                    Text("Trackpad: pointer moves by how much your hand moves").tag(PointerMode.relative)
                 }
-                LabeledSlider("Speed", value: $model.settings.brain.sensitivity, range: 0.3...3)
+                if model.settings.brain.pointerMode == .relative {
+                    LabeledSlider("Speed", value: $model.settings.brain.sensitivity, range: 0.3...3)
+                }
                 LabeledSlider("Smoothing", value: $model.settings.brain.smoothing, range: 0...1,
                               help: "More smoothing removes shake but adds a little lag.")
                 Toggle("Glide between camera frames", isOn: $model.settings.smoothPointer)
@@ -24,11 +26,15 @@ struct SettingsView: View {
                     LabeledSlider("Scroll speed", value: $model.settings.brain.scrollGain, range: 800...6000)
                     Toggle("Natural scrolling", isOn: $model.settings.brain.naturalScroll)
                 }
+                if model.settings.brain.scrollEnabled {
+                    Toggle("Back and forward (two-finger flick sideways)", isOn: $model.settings.brain.pageSwipeEnabled)
+                }
                 Toggle("Zoom (pinch with both hands)", isOn: $model.settings.brain.zoomEnabled)
-                Toggle("Switch Space (flick sideways)", isOn: $model.settings.brain.swipeEnabled)
-                if model.settings.brain.swipeEnabled, !spaceShortcutsOn {
+                Toggle("Switch desktop (flick sideways)", isOn: $model.settings.brain.swipeEnabled)
+                Toggle("Mission Control and app windows (flick up / down)", isOn: $model.settings.brain.overviewSwipeEnabled)
+                if model.settings.brain.swipeEnabled || model.settings.brain.overviewSwipeEnabled, !shortcutsOn {
                     HStack {
-                        Label("“Move left/right a space” (⌃← ⌃→) is turned off in Keyboard Shortcuts.",
+                        Label("Some Mission Control shortcuts (⌃↑ ⌃↓ ⌃← ⌃→) are turned off in Keyboard Shortcuts.",
                               systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.orange)
                             .font(.callout)
@@ -47,6 +53,7 @@ struct SettingsView: View {
                     }
                 }
                 Toggle("Mirror (front-facing camera)", isOn: $model.settings.mirror)
+                Toggle("Show camera preview in the corner", isOn: $model.settings.showPreview)
             }
 
             Section("Auto-pause") {
@@ -69,7 +76,7 @@ struct SettingsView: View {
         .frame(minWidth: 460, minHeight: 600)
         .onAppear {
             model.cameras = CameraService.availableCameras()
-            spaceShortcutsOn = Permissions.spaceShortcutsEnabled
+            shortcutsOn = Permissions.missionControlShortcutsEnabled
         }
     }
 

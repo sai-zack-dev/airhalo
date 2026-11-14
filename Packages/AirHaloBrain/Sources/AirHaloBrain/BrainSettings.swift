@@ -29,8 +29,8 @@ public struct ZoneRect: Sendable, Codable, Equatable {
 /// thresholds independent of how far the hand is from the camera.
 public struct BrainSettings: Sendable, Codable, Equatable {
     // MARK: Pointer
-    public var pointerMode: PointerMode = .relative
-    /// User-facing speed multiplier.
+    public var pointerMode: PointerMode = .absolute
+    /// User-facing speed multiplier (relative mode).
     public var sensitivity: Double = 1.0
     /// Screen points per unit of hand movement when moving slowly (precise).
     public var minGain: Double = 900
@@ -40,8 +40,10 @@ public struct BrainSettings: Sendable, Codable, Equatable {
     public var accelLowSpeed: Double = 0.05
     /// Hand speed (units/s) at or above which `maxGain` applies.
     public var accelHighSpeed: Double = 0.8
-    /// Part of the camera image that maps onto the screen in absolute mode.
-    public var absoluteZone = ZoneRect(x: 0.2, y: 0.15, width: 0.6, height: 0.6)
+    /// Part of the camera image that maps onto the screen in absolute mode (for the palm
+    /// centre). Low enough that fingertips stay in view at the top of the screen, and about
+    /// the screen's shape on a 16:9 camera.
+    public var absoluteZone = ZoneRect(x: 0.25, y: 0.3, width: 0.5, height: 0.5)
 
     // MARK: Smoothing
     /// 0 = most responsive, 1 = smoothest.
@@ -76,6 +78,9 @@ public struct BrainSettings: Sendable, Codable, Equatable {
     public var doubleClickRadius: Double = 6
 
     // MARK: Finger poses
+    /// Fast moves blur the camera image, so a pose can look wrong for a moment. Scrolling and
+    /// flicks keep going through a lost pose this short.
+    public var poseGrace: Double = 0.15
     /// A finger counts as extended when wrist→tip is this many times wrist→knuckle.
     public var fingerExtended: Double = 1.5
     /// A finger counts as folded below this ratio.
@@ -97,16 +102,27 @@ public struct BrainSettings: Sendable, Codable, Equatable {
     /// Fractional change in the distance between both hands that triggers one zoom step.
     public var zoomStep: Double = 0.18
 
-    // MARK: Switch Space
+    // MARK: Flicks (fast swipes, like three/four-finger trackpad swipes)
+    /// Open palm flicked sideways → switch Space.
     public var swipeEnabled = true
+    /// Open palm flicked up → Mission Control, down → App Exposé.
+    public var overviewSwipeEnabled = true
+    /// Scroll pose flicked sideways → back / forward.
+    public var pageSwipeEnabled = true
     /// A flick must travel at least this far (hand scales)...
     public var swipeMinTravel: Double = 1.6
+    /// ...or this far for back / forward. Shorter: the pointer doesn't move in the scroll
+    /// pose, so a fast pointer move can't be mistaken for it.
+    public var pageSwipeMinTravel: Double = 1.0
     /// ...within this many seconds.
     public var swipeWindow: Double = 0.25
     /// Minimum average speed of the flick (hand scales per second).
     public var swipeMinSpeed: Double = 3.0
-    /// Wait this long before another Space switch.
+    /// Wait this long before another flick.
     public var swipeCooldown: Double = 0.6
+    /// A flick fires this long after it's spotted, and only if the hand is in view by then
+    /// (within the same time again), so dropping your hand out of view doesn't trigger one.
+    public var swipeConfirm: Double = 0.2
 
     public init() {}
 

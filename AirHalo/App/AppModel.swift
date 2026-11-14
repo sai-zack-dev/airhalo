@@ -11,6 +11,8 @@ struct AppSettings: Codable, Equatable {
     var mirror = true
     /// Spread pointer movement across display frames.
     var smoothPointer = true
+    /// Small camera view in the top-right corner while AirHalo is on.
+    var showPreview = true
     var pauseOnRealInput = true
     var pauseForVideoCalls = true
     var videoCallApps = [
@@ -24,11 +26,21 @@ struct AppSettings: Codable, Equatable {
 
     static let storageKey = "AirHalo.settings.v1"
 
+    /// Saved values laid over the defaults, so settings added in a new version
+    /// don't throw away the ones the user already saved.
     static func load() -> AppSettings {
-        guard let data = UserDefaults.standard.data(forKey: storageKey),
-              let settings = try? JSONDecoder().decode(AppSettings.self, from: data)
+        guard let saved = UserDefaults.standard.data(forKey: storageKey),
+              let savedJSON = try? JSONSerialization.jsonObject(with: saved),
+              let defaultsJSON = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(AppSettings())),
+              let merged = try? JSONSerialization.data(withJSONObject: merge(defaultsJSON, savedJSON)),
+              let settings = try? JSONDecoder().decode(AppSettings.self, from: merged)
         else { return AppSettings() }
         return settings
+    }
+
+    private static func merge(_ base: Any, _ saved: Any) -> Any {
+        guard let base = base as? [String: Any], let saved = saved as? [String: Any] else { return saved }
+        return base.merging(saved) { merge($0, $1) }
     }
 
     func save() {
@@ -78,11 +90,17 @@ final class AppModel {
     var halo = HaloState.hidden
     var cameras: [CameraInfo] = []
 
-    // Debug window
+    // Windows that show the camera
     var debugWindowOpen = false
+    /// Set while the tutorial window is open.
+    var tutorial: Tutorial?
+
+    // Live camera info (updated only while something shows the camera)
     var lastFrame: HandFrame?
     var fps: Double = 0
     var latencyMs: Double = 0
+
+    // Debug window recording
     var isRecording = false
     var lastRecordingURL: URL?
 
@@ -101,17 +119,21 @@ final class AppModel {
         settings.enabled && permissionsOK && cameraRunning && pauseReason == nil
     }
 
+    /// The camera runs while AirHalo is on or a window shows it.
+    var cameraNeeded: Bool { settings.enabled || debugWindowOpen || tutorial != nil }
+
+    var showsCornerPreview: Bool { settings.enabled && settings.showPreview && permissionsOK && tutorial == nil }
+
+    /// Something on screen shows the camera and hand.
+    var showsCamera: Bool { debugWindowOpen || tutorial != nil || showsCornerPreview }
+
     var statusText: String {
         if !permissionsOK { return "Needs permissions" }
         if let cameraError { return cameraError }
         if !settings.enabled { return "Off" }
         if let pauseReason { return pauseReason.description }
         if !cameraRunning { return "Starting camera…" }
-        switch halo.mode {
-        case .hidden: return "Show an open palm to start"
-        case .arming: return "Hold your palm…"
-        default: return "Tracking your hand"
-        }
+        return halo.mode.label
     }
 
     var menuBarSymbol: String {

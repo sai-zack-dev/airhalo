@@ -40,9 +40,9 @@ enum Permissions {
         open("x-apple.systempreferences:com.apple.Keyboard-Settings.extension")
     }
 
-    /// Whether "Move left/right a space" (⌃← / ⌃→) are turned on in Keyboard Shortcuts.
-    /// AirHalo's Space swipe sends those shortcuts.
-    static var spaceShortcutsEnabled: Bool {
+    /// Whether the Mission Control shortcuts AirHalo's flicks send are on in Keyboard Shortcuts:
+    /// Mission Control (⌃↑), Application windows (⌃↓), Move left/right a space (⌃← ⌃→).
+    static var missionControlShortcutsEnabled: Bool {
         guard let hotkeys = CFPreferencesCopyAppValue("AppleSymbolicHotKeys" as CFString,
                                                       "com.apple.symbolichotkeys" as CFString) as? [String: Any]
         else { return true }  // never customised → defaults, which are on
@@ -50,7 +50,7 @@ enum Permissions {
             guard let entry = hotkeys[id] as? [String: Any] else { return true }
             return (entry["enabled"] as? Bool) ?? true
         }
-        return enabled("79") && enabled("81")
+        return ["32", "33", "79", "81"].allSatisfy(enabled)
     }
 
     private static func open(_ string: String) {

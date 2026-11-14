@@ -42,26 +42,40 @@ public struct Recording: Sendable, Codable, Equatable {
     }
 }
 
-/// Counts what a stream of commands did, for checking against an `Expectation`.
+/// Counts what a stream of commands did. Used to check recordings and tutorial steps.
 public struct CommandSummary: Sendable, Equatable {
-    public var leftClicks = 0
-    public var rightClicks = 0
-    public var drags = 0
-    public var scrolls = 0
-    public var zooms = 0
-    public var spaceSwitches = 0
-    public var total = 0
+    public private(set) var leftClicks = 0
+    /// Left presses that were the second (or third) click of a double click.
+    public private(set) var doubleClicks = 0
+    public private(set) var rightClicks = 0
+    public private(set) var drags = 0
+    public private(set) var scrolls = 0
+    public private(set) var actions: [SystemAction: Int] = [:]
+    public private(set) var total = 0
 
-    public init(_ commands: [Command]) {
-        total = commands.count
-        var movedWhileLeftDown = false
-        var leftDown = false
-        var scrolling = false
+    private var leftDown = false
+    private var movedWhileLeftDown = false
+    private var scrolling = false
+
+    public var zooms: Int { count(.zoomIn, .zoomOut) }
+    public var spaceSwitches: Int { count(.spaceLeft, .spaceRight) }
+
+    public func count(_ wanted: SystemAction...) -> Int {
+        wanted.reduce(0) { $0 + actions[$1, default: 0] }
+    }
+
+    public init(_ commands: [Command] = []) {
+        add(commands)
+    }
+
+    public mutating func add(_ commands: [Command]) {
+        total += commands.count
         for command in commands {
             switch command {
-            case .buttonDown(.left, _):
+            case let .buttonDown(.left, clickCount):
                 leftDown = true
                 movedWhileLeftDown = false
+                if clickCount > 1 { doubleClicks += 1 }
             case .buttonUp(.left, _):
                 if leftDown { movedWhileLeftDown ? (drags += 1) : (leftClicks += 1) }
                 leftDown = false
@@ -72,10 +86,8 @@ public struct CommandSummary: Sendable, Equatable {
             case .scroll(_, _, let phase):
                 if phase == .began, !scrolling { scrolls += 1; scrolling = true }
                 if phase == .ended { scrolling = false }
-            case .zoom:
-                zooms += 1
-            case .switchSpace:
-                spaceSwitches += 1
+            case let .action(action):
+                actions[action, default: 0] += 1
             case .buttonDown(.right, _):
                 break
             }

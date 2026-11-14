@@ -11,28 +11,30 @@ public enum ScrollPhase: String, Sendable, Codable {
     case momentumEnded
 }
 
-public enum ZoomDirection: String, Sendable, Codable {
+/// A trackpad gesture's system action. The platform layer decides how to trigger it
+/// (on macOS: a keyboard shortcut).
+public enum SystemAction: String, Sendable, Codable, CaseIterable {
     case zoomIn, zoomOut
-}
-
-/// Which Space to go to (same as ⌃← / ⌃→).
-public enum SpaceDirection: String, Sendable, Codable {
-    case left, right
+    /// Swipe between Spaces and full-screen apps.
+    case spaceLeft, spaceRight
+    /// Swipe up: Mission Control. Swipe down: the current app's windows.
+    case missionControl, appExpose
+    /// Swipe between pages.
+    case back, forward
 }
 
 /// What the brain asks the platform layer to do.
 public enum Command: Sendable, Equatable {
     /// Move the pointer by this many screen points.
     case move(dx: Double, dy: Double)
-    /// Move the pointer to a position on the main screen, each axis 0...1 from the top-left.
+    /// Move the pointer to a position on the desktop (all screens), each axis 0...1 from the top-left.
     case moveTo(x: Double, y: Double)
     case buttonDown(MouseButton, clickCount: Int)
     case buttonUp(MouseButton, clickCount: Int)
     /// Scroll content by this many points. Positive dy shows content further up the page
     /// (like a scroll wheel turned toward you), positive dx shows content further left.
     case scroll(dx: Double, dy: Double, phase: ScrollPhase)
-    case zoom(ZoomDirection)
-    case switchSpace(SpaceDirection)
+    case action(SystemAction)
 }
 
 /// What the halo cursor should look like.

@@ -9,6 +9,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
     private var onboarding: NSWindow?
     private var settings: NSWindow?
     private var debug: NSWindow?
+    private var tutorial: NSWindow?
 
     init(delegate: AppDelegate) {
         self.delegate = delegate
@@ -17,7 +18,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
     func showOnboarding() {
         let window = onboarding ?? makeWindow(
             title: "Welcome to AirHalo",
-            size: NSSize(width: 520, height: 560),
+            size: NSSize(width: 520, height: 380),
             content: OnboardingView(model: delegate.model, delegate: delegate)
         )
         onboarding = window
@@ -49,6 +50,21 @@ final class WindowManager: NSObject, NSWindowDelegate {
         delegate.debugWindowOpened()
     }
 
+    func showTutorial() {
+        let window = tutorial ?? makeWindow(
+            title: "AirHalo Tutorial",
+            size: NSSize(width: 660, height: 540),
+            content: TutorialView(model: delegate.model, delegate: delegate, session: delegate.pipeline.camera.session)
+        )
+        tutorial = window
+        present(window)
+        delegate.tutorialOpened()
+    }
+
+    func closeTutorial() {
+        tutorial?.close()
+    }
+
     private func makeWindow<Content: View>(title: String, size: NSSize, content: Content) -> NSWindow {
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
@@ -71,8 +87,10 @@ final class WindowManager: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        if (notification.object as? NSWindow) === debug {
-            delegate.debugWindowClosed()
+        switch notification.object as? NSWindow {
+        case debug: delegate.debugWindowClosed()
+        case tutorial: delegate.tutorialClosed()
+        default: break
         }
     }
 }

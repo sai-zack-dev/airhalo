@@ -48,16 +48,23 @@ final class Pipeline: @unchecked Sendable {
         setActive(false)
     }
 
-    /// Active = the brain may move the pointer. Inactive still tracks (for the Debug window).
+    /// Active = the brain turns hands into commands. Inactive still tracks (for previews).
     func setActive(_ newValue: Bool) {
         queue.async { [self] in
             guard newValue != active else { return }
-            if active {
-                let release = engine.releaseAll()
-                if !release.isEmpty { onCommands?(release) }
-            }
+            if active { releaseAll() }
             active = newValue
         }
+    }
+
+    /// Ends any gesture in progress; the user shows an open palm to start again.
+    func reset() {
+        queue.async { [self] in releaseAll() }
+    }
+
+    private func releaseAll() {
+        let release = engine.releaseAll()
+        if !release.isEmpty { onCommands?(release) }
     }
 
     func update(settings: BrainSettings, mirrored: Bool) {

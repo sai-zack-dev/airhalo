@@ -27,9 +27,15 @@ final class CommandExecutor: NSObject {
 
     func execute(_ commands: [Command]) {
         for command in commands {
-            if case let .move(dx, dy) = command, smoothPointer {
+            switch command {
+            case let .move(dx, dy) where smoothPointer:
                 queueMove(CGVector(dx: dx, dy: dy))
-            } else {
+            case let .moveTo(x, y) where smoothPointer:
+                // Glide to the target; movement still queued already counts towards it.
+                let target = injector.desktopPoint(CGPoint(x: x, y: y))
+                let now = injector.currentLocation()
+                queueMove(CGVector(dx: target.x - now.x - pending.dx, dy: target.y - now.y - pending.dy))
+            default:
                 flush()
                 injector.perform(command)
             }

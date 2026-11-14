@@ -39,7 +39,7 @@ struct OnboardingView: View {
             PermissionRow(
                 number: 2,
                 title: "Accessibility",
-                detail: "To move the pointer, click and scroll. In System Settings, switch AirHalo on.",
+                detail: "To move the pointer, click and scroll. In System Settings, switch AirHalo on. Already on but not working? Select AirHalo, remove it with −, then add it again.",
                 granted: model.accessibilityGranted,
                 buttonTitle: "Open Settings"
             ) {
@@ -48,20 +48,9 @@ struct OnboardingView: View {
                 delegate.startPermissionPolling()
             }
 
-            GroupBox("How to use it") {
-                VStack(alignment: .leading, spacing: 6) {
-                    GestureRow(symbol: "hand.raised", text: "Show an open palm for a moment to start. The halo appears.")
-                    GestureRow(symbol: "hand.point.up.left", text: "Move your hand to move the pointer.")
-                    GestureRow(symbol: "hand.pinch", text: "Pinch thumb and index to click. Hold the pinch to drag.")
-                    GestureRow(symbol: "hand.pinch.fill", text: "Pinch thumb and middle finger to right-click.")
-                    GestureRow(symbol: "hand.point.up", text: "Raise index and middle finger, then move, to scroll.")
-                    GestureRow(symbol: "hands.clap", text: "Pinch with both hands and pull apart to zoom.")
-                    GestureRow(symbol: "arrow.left.and.right", text: "Flick your open hand sideways to switch Space.")
-                    GestureRow(symbol: "hand.raised.slash", text: "Make a fist, or drop your hand, to stop.")
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(4)
-            }
+            Label("Next, a short tutorial shows each gesture and lets you practise it with your hand.",
+                  systemImage: "graduationcap")
+                .foregroundStyle(.secondary)
 
             Spacer(minLength: 0)
 
@@ -70,16 +59,24 @@ struct OnboardingView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Start AirHalo") {
-                    delegate.startCameraIfNeeded()
-                    delegate.windows.closeOnboarding()
+                Button("Skip") { finish() }
+                    .disabled(!model.permissionsOK)
+                // Practising only needs the camera.
+                Button("Start tutorial") {
+                    finish()
+                    delegate.windows.showTutorial()
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!model.permissionsOK)
+                .disabled(!model.cameraGranted)
             }
         }
         .padding(24)
-        .frame(minWidth: 500, minHeight: 540)
+        .frame(minWidth: 500, minHeight: 360)
+    }
+
+    private func finish() {
+        delegate.startCameraIfNeeded()
+        delegate.windows.closeOnboarding()
     }
 }
 
@@ -107,19 +104,6 @@ private struct PermissionRow: View {
             } else {
                 Button(buttonTitle, action: action)
             }
-        }
-    }
-}
-
-private struct GestureRow: View {
-    let symbol: String
-    let text: String
-
-    var body: some View {
-        Label {
-            Text(text)
-        } icon: {
-            Image(systemName: symbol).frame(width: 22)
         }
     }
 }

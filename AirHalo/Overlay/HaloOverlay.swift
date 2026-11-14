@@ -17,19 +17,9 @@ final class HaloOverlay: NSObject {
     private var isShown = false
 
     override init() {
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: size, height: size),
-                        styleMask: [.borderless, .nonactivatingPanel],
-                        backing: .buffered, defer: false)
+        panel = .overlay(size: NSSize(width: size, height: size),
+                         level: NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.overlayWindow))))
         super.init()
-
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.ignoresMouseEvents = true
-        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.overlayWindow)))
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        panel.isReleasedWhenClosed = false
-        panel.animationBehavior = .none
 
         let view = NSView(frame: NSRect(x: 0, y: 0, width: size, height: size))
         view.wantsLayer = true
@@ -78,45 +68,9 @@ final class HaloOverlay: NSObject {
     }
 
     private func redraw() {
+        guard let style = state.style else { return }
         let center = CGPoint(x: size / 2, y: size / 2)
-        let maxRadius: CGFloat = 28
-        let minRadius: CGFloat = 11
-
-        var radius = maxRadius - (maxRadius - minRadius) * CGFloat(state.pinchProgress)
-        var color = NSColor.systemTeal
-        var dashed = false
-        var filled = false
-        var strokeEnd: CGFloat = 1
-
-        switch state.mode {
-        case .hidden:
-            return
-        case .arming:
-            color = .white
-            strokeEnd = CGFloat(state.armingProgress)
-            radius = maxRadius
-        case .hover:
-            break
-        case .pressed:
-            radius = minRadius
-            filled = true
-        case .dragging:
-            radius = minRadius + 3
-            filled = true
-            color = .systemOrange
-        case .rightPressed:
-            radius = minRadius
-            filled = true
-            color = .systemPurple
-        case .scrolling:
-            radius = maxRadius - 6
-            color = .systemBlue
-            dashed = true
-        case .zooming:
-            radius = maxRadius
-            color = .systemYellow
-            dashed = true
-        }
+        let radius = style.radius
 
         // Start at 12 o'clock and go clockwise, so arming fills like a timer.
         let path = CGMutablePath()
@@ -126,12 +80,12 @@ final class HaloOverlay: NSObject {
         CATransaction.setAnimationDuration(0.08)
         for layer in [outline, ring] {
             layer.path = path
-            layer.strokeEnd = strokeEnd
-            layer.lineDashPattern = dashed ? [6, 5] : nil
+            layer.strokeEnd = style.strokeEnd
+            layer.lineDashPattern = style.dashed ? [6, 5] : nil
         }
-        ring.strokeColor = color.cgColor
-        fill.path = filled ? CGPath(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2), transform: nil) : nil
-        fill.fillColor = color.withAlphaComponent(0.3).cgColor
+        ring.strokeColor = style.color.cgColor
+        fill.path = style.filled ? CGPath(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2), transform: nil) : nil
+        fill.fillColor = style.color.withAlphaComponent(0.3).cgColor
         CATransaction.commit()
     }
 
@@ -149,5 +103,72 @@ final class HaloOverlay: NSObject {
     private func followPointer() {
         let mouse = NSEvent.mouseLocation  // bottom-left origin, same as window frames
         panel.setFrameOrigin(NSPoint(x: mouse.x - size / 2, y: mouse.y - size / 2))
+    }
+}
+
+/// How the halo looks for a state. Shared by the real halo and the tutorial's practice area.
+struct HaloStyle {
+    static let maxRadius: CGFloat = 28
+    static let minRadius: CGFloat = 11
+
+    var radius: CGFloat
+    var color = NSColor.systemTeal
+    var filled = false
+    var dashed = false
+    /// Below 1 while arming: the ring fills like a timer.
+    var strokeEnd: CGFloat = 1
+}
+
+extension HaloState {
+    /// Nil when the halo is hidden.
+    var style: HaloStyle? {
+        let max = HaloStyle.maxRadius, min = HaloStyle.minRadius
+        switch mode {
+        case .hidden: return nil
+        case .arming: return HaloStyle(radius: max, color: .white, strokeEnd: CGFloat(armingProgress))
+        case .hover: return HaloStyle(radius: max - (max - min) * CGFloat(pinchProgress))
+        case .pressed: return HaloStyle(radius: min, filled: true)
+        case .dragging: return HaloStyle(radius: min + 3, color: .systemOrange, filled: true)
+        case .rightPressed: return HaloStyle(radius: min, color: .systemPurple, filled: true)
+        case .scrolling: return HaloStyle(radius: max - 6, color: .systemBlue, dashed: true)
+        case .zooming: return HaloStyle(radius: max, color: .systemYellow, dashed: true)
+        }
+    }
+
+    /// Engaged: the pointer follows the hand.
+    var isEngaged: Bool { mode != .hidden && mode != .arming }
+}
+
+extension HaloState.Mode {
+    /// What the hand is doing, in a few words.
+    var label: String {
+        switch self {
+        case .hidden: "Show an open palm to start"
+        case .arming: "Hold your palm…"
+        case .hover: "Ready: move to point"
+        case .pressed: "Click"
+        case .dragging: "Dragging"
+        case .rightPressed: "Right click"
+        case .scrolling: "Scrolling"
+        case .zooming: "Zooming"
+        }
+    }
+}
+
+extension NSPanel {
+    /// A borderless, see-through panel on every Space that clicks pass straight through.
+    @MainActor
+    static func overlay(size: NSSize, level: NSWindow.Level) -> NSPanel {
+        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = true
+        panel.level = level
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.isReleasedWhenClosed = false
+        panel.animationBehavior = .none
+        return panel
     }
 }

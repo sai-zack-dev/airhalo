@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let injector = EventInjector()
     private lazy var executor = CommandExecutor(injector: injector)
     private let overlay = HaloOverlay()
+    private lazy var cornerPreview = CameraPreviewPanel(model: model, session: pipeline.camera.session)
     private let realInput = RealInputMonitor()
     private var hotkey: Hotkey?
     private(set) lazy var windows = WindowManager(delegate: self)
@@ -38,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.refreshPermissions()
         if model.permissionsOK {
             startCameraIfNeeded()
+            updateCornerPreview()
         } else {
             windows.showOnboarding()
             startPermissionPolling()
@@ -59,15 +61,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func settingsChanged(from old: AppSettings) {
         let new = model.settings
         applySettingsToPipeline()
-        if new.enabled != old.enabled || new.cameraID != old.cameraID {
-            if new.enabled {
-                startCameraIfNeeded(restart: new.cameraID != old.cameraID)
-            } else if !model.debugWindowOpen {
-                stopCamera()
-            }
+        if new.cameraID != old.cameraID, model.cameraNeeded {
+            startCameraIfNeeded(restart: true)
+        } else if new.enabled != old.enabled {
+            cameraUsersChanged()
         }
         if !new.pauseForVideoCalls, case .videoCall = model.pauseReason { model.pauseReason = nil }
         updateActive()
+        updateCornerPreview()
     }
 
     private func applySettingsToPipeline() {
@@ -79,9 +80,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Camera
 
-    /// Starts the camera when AirHalo is on (or the Debug window needs it).
+    /// Starts the camera when AirHalo is on or a window shows it.
     func startCameraIfNeeded(restart: Bool = false) {
-        guard model.cameraGranted, model.settings.enabled || model.debugWindowOpen else { return }
+        guard model.cameraGranted, model.cameraNeeded else { return }
         guard restart || !model.cameraRunning else { updateActive(); return }
         model.cameraError = nil
         pipeline.start(deviceID: model.settings.cameraID) { [weak self] error in
@@ -102,26 +103,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateActive()
     }
 
-    /// Whether the brain may move the pointer right now.
+    /// Call after AirHalo turns on/off or a window that shows the camera opens or closes.
+    private func cameraUsersChanged() {
+        if model.cameraNeeded { startCameraIfNeeded() } else { stopCamera() }
+        updateCornerPreview()
+    }
+
+    private func updateCornerPreview() {
+        cornerPreview.setVisible(model.showsCornerPreview)
+    }
+
+    /// Whether the brain runs: for real, or for practice while the tutorial is open.
     private func updateActive() {
-        let active = model.isActive && !sleeping && !screenLocked
+        let practicing = model.tutorial != nil && model.cameraRunning
+        let active = (model.isActive || practicing) && !sleeping && !screenLocked
         pipeline.setActive(active)
-        if !active {
+        if !active || practicing {
             executor.flush()
             overlay.hide()
-            model.halo = .hidden
         }
+        if !active { model.halo = .hidden }
     }
 
     // MARK: - Frames
 
     private func handle(_ report: FrameReport) {
-        executor.execute(report.output.commands)
-        if model.isActive {
-            overlay.update(report.output.halo)
-            if model.halo != report.output.halo { model.halo = report.output.halo }
+        let output = report.output
+        if model.tutorial != nil {
+            model.tutorial?.record(output)
+        } else {
+            executor.execute(output.commands)
+            if model.isActive { overlay.update(output.halo) }
         }
-        if model.debugWindowOpen {
+        if model.halo != output.halo { model.halo = output.halo }
+        if model.showsCamera {
             model.lastFrame = report.frame
             model.fps = report.fps
             model.latencyMs = report.latencyMs
@@ -213,23 +228,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if self.model.permissionsOK {
                     self.permissionPoll?.invalidate()
                     self.permissionPoll = nil
-                    if !wasOK { self.startCameraIfNeeded() }
+                    if !wasOK { self.cameraUsersChanged() }
                 }
             }
         }
+    }
+
+    // MARK: - Tutorial
+
+    /// Practice starts from scratch: the user shows an open palm again.
+    func tutorialOpened() {
+        guard model.tutorial == nil else { return }
+        model.tutorial = Tutorial(settings: model.settings.brain)
+        pipeline.reset()
+        cameraUsersChanged()
+        updateActive()
+    }
+
+    func tutorialClosed() {
+        model.tutorial = nil
+        pipeline.reset()
+        cameraUsersChanged()
+        updateActive()
     }
 
     // MARK: - Debug window
 
     func debugWindowOpened() {
         model.debugWindowOpen = true
-        startCameraIfNeeded()
+        cameraUsersChanged()
     }
 
     func debugWindowClosed() {
         model.debugWindowOpen = false
         if model.isRecording { stopRecording() }
-        if !model.settings.enabled { stopCamera() }
+        cameraUsersChanged()
     }
 
     func startRecording() {

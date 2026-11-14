@@ -1,3 +1,4 @@
+import AirHaloBrain
 import SwiftUI
 
 /// The panel that opens from the menu bar icon.
@@ -32,14 +33,23 @@ struct MenuView: View {
 
             Divider()
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Pointer speed").font(.caption).foregroundStyle(.secondary)
-                Slider(value: $model.settings.brain.sensitivity, in: 0.3...3)
+            Picker("Pointer", selection: $model.settings.brain.pointerMode) {
+                Text("Follows hand position").tag(PointerMode.absolute)
+                Text("Trackpad style").tag(PointerMode.relative)
+            }
+            if model.settings.brain.pointerMode == .relative {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Pointer speed").font(.caption).foregroundStyle(.secondary)
+                    Slider(value: $model.settings.brain.sensitivity, in: 0.3...3)
+                }
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text("Smoothing").font(.caption).foregroundStyle(.secondary)
                 Slider(value: $model.settings.brain.smoothing, in: 0...1)
             }
+            Toggle("Camera preview in the corner", isOn: $model.settings.showPreview)
+
+            Button("Learn the gestures…") { delegate.windows.showTutorial() }
 
             Divider()
 

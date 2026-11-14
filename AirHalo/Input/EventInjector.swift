@@ -35,11 +35,24 @@ final class EventInjector {
             press(button, down: false, clickCount: clickCount)
         case let .scroll(dx, dy, phase):
             scroll(dx: dx, dy: dy, phase: phase)
-        case let .zoom(direction):
-            key(direction == .zoomIn ? kVK_ANSI_Equal : kVK_ANSI_Minus, flags: .maskCommand)
-        case let .switchSpace(direction):
-            key(direction == .right ? kVK_RightArrow : kVK_LeftArrow,
-                flags: [.maskControl, .maskSecondaryFn, .maskNumericPad])
+        case let .action(action):
+            let shortcut = Self.shortcut(for: action)
+            key(shortcut.key, flags: shortcut.flags)
+        }
+    }
+
+    /// The keyboard shortcut macOS uses for each trackpad gesture.
+    private static func shortcut(for action: SystemAction) -> (key: Int, flags: CGEventFlags) {
+        let control: CGEventFlags = [.maskControl, .maskSecondaryFn, .maskNumericPad]  // ⌃ + arrow key
+        switch action {
+        case .zoomIn: return (kVK_ANSI_Equal, .maskCommand)
+        case .zoomOut: return (kVK_ANSI_Minus, .maskCommand)
+        case .spaceLeft: return (kVK_LeftArrow, control)
+        case .spaceRight: return (kVK_RightArrow, control)
+        case .missionControl: return (kVK_UpArrow, control)
+        case .appExpose: return (kVK_DownArrow, control)
+        case .back: return (kVK_ANSI_LeftBracket, .maskCommand)
+        case .forward: return (kVK_ANSI_RightBracket, .maskCommand)
         }
     }
 
@@ -59,10 +72,16 @@ final class EventInjector {
     }
 
     func moveTo(normalized p: CGPoint) {
-        let bounds = CGDisplayBounds(CGMainDisplayID())
-        let target = CGPoint(x: bounds.minX + p.x * (bounds.width - 1), y: bounds.minY + p.y * (bounds.height - 1))
+        let target = desktopPoint(p)
         let current = currentLocation()
-        postMove(to: target, delta: CGVector(dx: target.x - current.x, dy: target.y - current.y))
+        move(by: CGVector(dx: target.x - current.x, dy: target.y - current.y))
+    }
+
+    /// Pointing mode: 0...1 spans all screens together, so every screen can be reached.
+    func desktopPoint(_ p: CGPoint) -> CGPoint {
+        let desktop = activeDisplayBounds().reduce(CGRect.null) { $0.union($1) }
+        let bounds = desktop.isNull ? CGDisplayBounds(CGMainDisplayID()) : desktop
+        return CGPoint(x: bounds.minX + p.x * (bounds.width - 1), y: bounds.minY + p.y * (bounds.height - 1))
     }
 
     private func postMove(to point: CGPoint, delta: CGVector) {
@@ -82,6 +101,8 @@ final class EventInjector {
     }
 
     private func press(_ button: MouseButton, down: Bool, clickCount: Int) {
+        // Never let go of a button that isn't held (e.g. a gesture that was only practised).
+        guard down || (button == .left ? leftDown : rightDown) else { return }
         let type: CGEventType
         let cgButton: CGMouseButton
         switch (button, down) {
@@ -151,7 +172,7 @@ final class EventInjector {
     }
 
     /// Pointer position in global display coordinates (origin top-left of the main display).
-    private func currentLocation() -> CGPoint {
+    func currentLocation() -> CGPoint {
         CGEvent(source: nil)?.location ?? .zero
     }
 
