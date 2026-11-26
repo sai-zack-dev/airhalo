@@ -12,6 +12,7 @@ struct DebugView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HandPreview(model: model, session: session)
+            FingerLegend()
 
             HStack(alignment: .top, spacing: 24) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -27,7 +28,7 @@ struct DebugView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         stat("Pinch (index)", String(format: "%.2f", metrics.indexPinch))
                         stat("Pinch (middle)", String(format: "%.2f", metrics.middlePinch))
-                        stat("Fingers", metrics.fingerExtension.map { String(format: "%.1f", $0) }.joined(separator: " "))
+                        stat("Fingers", metrics.fingerExtension.map { $0.map { String(format: "%.1f", $0) } ?? "–" }.joined(separator: " "))
                         stat("Hand size", String(format: "%.3f", metrics.scale))
                     }
                 } else {

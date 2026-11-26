@@ -27,11 +27,11 @@ struct SettingsView: View {
                     Toggle("Natural scrolling", isOn: $model.settings.brain.naturalScroll)
                 }
                 if model.settings.brain.scrollEnabled {
-                    Toggle("Back and forward (two-finger flick sideways)", isOn: $model.settings.brain.pageSwipeEnabled)
+                    Toggle("Back and forward (two fingers, move sideways)", isOn: $model.settings.brain.pageSwipeEnabled)
                 }
                 Toggle("Zoom (pinch with both hands)", isOn: $model.settings.brain.zoomEnabled)
-                Toggle("Switch desktop (flick sideways)", isOn: $model.settings.brain.swipeEnabled)
-                Toggle("Mission Control and app windows (flick up / down)", isOn: $model.settings.brain.overviewSwipeEnabled)
+                Toggle("Switch desktop (three fingers, move sideways)", isOn: $model.settings.brain.swipeEnabled)
+                Toggle("Mission Control and app windows (three fingers, move up / down)", isOn: $model.settings.brain.overviewSwipeEnabled)
                 if model.settings.brain.swipeEnabled || model.settings.brain.overviewSwipeEnabled, !shortcutsOn {
                     HStack {
                         Label("Some Mission Control shortcuts (⌃↑ ⌃↓ ⌃← ⌃→) are turned off in Keyboard Shortcuts.",

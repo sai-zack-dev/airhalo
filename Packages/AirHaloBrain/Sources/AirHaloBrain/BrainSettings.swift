@@ -52,14 +52,20 @@ public struct BrainSettings: Sendable, Codable, Equatable {
     public var filterBeta: Double = 4
 
     // MARK: Engage / disengage
-    /// How long an open palm must be held before the pointer follows the hand.
-    public var engageHold: Double = 0.3
-    /// How long a fist must be held to stop.
-    public var fistDisengageHold: Double = 0.5
+    /// How long a hand (relaxed or open, not a fist or pinch) must be held still before the
+    /// pointer follows it. After stopping with a fist, only an open palm starts again.
+    public var engageHold: Double = 0.4
+    /// "Still" while engaging: the palm may drift this far (hand scales). A hand just passing
+    /// through the view doesn't start AirHalo.
+    public var engageMaxDrift: Double = 0.5
+    /// How long a fist must be held to stop. Long enough that a curled hand passing
+    /// through a fist-like shape doesn't stop by accident.
+    public var fistDisengageHold: Double = 0.8
     /// How long the hand can be missing before AirHalo disengages.
-    public var lostHandTimeout: Double = 1.0
-    /// Joints below this tracker confidence are treated as missing.
-    public var minJointConfidence: Double = 0.3
+    public var lostHandTimeout: Double = 1.5
+    /// Joints below this tracker confidence are treated as missing. Low: the back of the hand
+    /// and turned hands get lower confidence but still track well enough.
+    public var minJointConfidence: Double = 0.2
 
     // MARK: Pinch / click / drag
     /// Thumb-to-fingertip distance (hand scales) below which a pinch closes.
@@ -72,25 +78,36 @@ public struct BrainSettings: Sendable, Codable, Equatable {
     public var dragHoldTime: Double = 0.30
     /// Moving the hand this far (units) while pinched also starts a drag.
     public var dragDeadzone: Double = 0.02
+    /// The thumb must stay on the middle fingertip this long for a right click, so the
+    /// fingers brushing past each other (e.g. while forming the scroll pose) don't count.
+    public var rightClickHold: Double = 0.1
     /// Max time between pinches for a double click. The app sets this from the system setting.
     public var doubleClickInterval: Double = 0.5
     /// Max pointer travel (points) between the clicks of a double click.
     public var doubleClickRadius: Double = 6
 
     // MARK: Finger poses
-    /// Fast moves blur the camera image, so a pose can look wrong for a moment. Scrolling and
-    /// flicks keep going through a lost pose this short.
+    /// Moves blur the camera image, so a pose can look wrong for a moment. Scrolling and
+    /// swipes keep going through a lost pose this short.
     public var poseGrace: Double = 0.15
-    /// A finger counts as extended when wrist→tip is this many times wrist→knuckle.
+    /// A finger counts as extended (open palm) when wrist→tip is this many times wrist→knuckle.
     public var fingerExtended: Double = 1.5
+    /// A finger counts as raised for the two- and three-finger poses above this ratio. Lower than
+    /// `fingerExtended`: fingers bent or pointing toward the camera look shorter, and the ring
+    /// finger bends a little when the little finger folds (they share a tendon).
+    public var fingerRaised: Double = 1.3
     /// A finger counts as folded below this ratio.
     public var fingerFolded: Double = 1.3
+    /// In the two- and three-finger poses, raised fingers must be at least this much longer
+    /// (same ratio) than the folded ones, so a loosely curled hand isn't mistaken for them.
+    public var fingerSeparation: Double = 0.3
 
     // MARK: Scroll
     public var scrollEnabled = true
-    /// How long the two-finger pose must be held to start scrolling.
-    public var scrollHold: Double = 0.15
-    /// Points scrolled per unit of hand movement.
+    /// How long the two- or three-finger pose must be held before scrolling or swiping starts.
+    public var scrollHold: Double = 0.2
+    /// Points scrolled per unit the two raised fingertips move. They move when the hand moves
+    /// up or down, and also when the fingers bend toward the camera and back.
     public var scrollGain: Double = 2500
     /// Content follows the hand, like natural scrolling on a trackpad.
     public var naturalScroll = true
@@ -102,27 +119,16 @@ public struct BrainSettings: Sendable, Codable, Equatable {
     /// Fractional change in the distance between both hands that triggers one zoom step.
     public var zoomStep: Double = 0.18
 
-    // MARK: Flicks (fast swipes, like three/four-finger trackpad swipes)
-    /// Open palm flicked sideways → switch Space.
+    // MARK: Swipes (like three-finger and two-finger trackpad swipes)
+    /// Three fingers moved sideways → switch Space.
     public var swipeEnabled = true
-    /// Open palm flicked up → Mission Control, down → App Exposé.
+    /// Three fingers moved up → Mission Control, down → App Exposé.
     public var overviewSwipeEnabled = true
-    /// Scroll pose flicked sideways → back / forward.
+    /// Two fingers moved sideways → back / forward.
     public var pageSwipeEnabled = true
-    /// A flick must travel at least this far (hand scales)...
-    public var swipeMinTravel: Double = 1.6
-    /// ...or this far for back / forward. Shorter: the pointer doesn't move in the scroll
-    /// pose, so a fast pointer move can't be mistaken for it.
-    public var pageSwipeMinTravel: Double = 1.0
-    /// ...within this many seconds.
-    public var swipeWindow: Double = 0.25
-    /// Minimum average speed of the flick (hand scales per second).
-    public var swipeMinSpeed: Double = 3.0
-    /// Wait this long before another flick.
-    public var swipeCooldown: Double = 0.6
-    /// A flick fires this long after it's spotted, and only if the hand is in view by then
-    /// (within the same time again), so dropping your hand out of view doesn't trigger one.
-    public var swipeConfirm: Double = 0.2
+    /// A swipe fires once the hand has moved this far (hand scales), at any speed, mostly
+    /// along one axis. One swipe per pose, like one swipe per touch on a trackpad.
+    public var swipeMinTravel: Double = 1.0
 
     public init() {}
 

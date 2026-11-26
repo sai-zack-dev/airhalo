@@ -44,6 +44,7 @@ struct TutorialView: View {
                 PracticePad(tutorial: tutorial)
             }
             .frame(height: 220)
+            FingerLegend()
 
             Group {
                 if tutorial.isDone {
@@ -113,7 +114,7 @@ private struct PracticePad: View {
         }
         .overlay(alignment: .top) {
             if let action = tutorial.lastAction {
-                Text("Seen: \(action.label)")
+                Text(tutorial.isDone ? "Seen: \(action.label)" : "Seen: \(action.label). Relax your fingers and try again.")
                     .font(.callout.weight(.medium))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
@@ -141,7 +142,7 @@ private struct GestureDemo: View {
         TimelineView(.animation) { context in
             let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: loop) / loop
             let hands = gesture.demoHands(at: t).map { $0.make() }
-            SkeletonOverlay(frame: HandFrame(timestamp: 0, aspect: 4.0 / 3, hands: hands), zone: nil)
+            SkeletonOverlay(frame: HandFrame(timestamp: 0, aspect: 4.0 / 3, hands: hands))
         }
         .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
     }

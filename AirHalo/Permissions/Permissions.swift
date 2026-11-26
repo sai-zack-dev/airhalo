@@ -40,7 +40,7 @@ enum Permissions {
         open("x-apple.systempreferences:com.apple.Keyboard-Settings.extension")
     }
 
-    /// Whether the Mission Control shortcuts AirHalo's flicks send are on in Keyboard Shortcuts:
+    /// Whether the Mission Control shortcuts AirHalo's swipes send are on in Keyboard Shortcuts:
     /// Mission Control (⌃↑), Application windows (⌃↓), Move left/right a space (⌃← ⌃→).
     static var missionControlShortcutsEnabled: Bool {
         guard let hotkeys = CFPreferencesCopyAppValue("AppleSymbolicHotKeys" as CFString,

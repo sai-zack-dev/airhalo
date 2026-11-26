@@ -45,3 +45,4 @@ The `.xcodeproj` is generated from `project.yml`. Don't edit or commit it.
 - `AirHalo/Overlay/` — floating panels: the halo cursor and the corner camera preview.
 - `AirHalo/UI/` — menu, settings, onboarding, tutorial, debug windows (SwiftUI).
 - `AirHalo/App/` — `AppDelegate` wires everything; `AppModel` is UI state + saved settings.
+- `ROADMAP.md` — future feature ideas (not built yet). Add new ideas there.

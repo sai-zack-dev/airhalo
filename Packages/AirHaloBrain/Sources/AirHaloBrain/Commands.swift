@@ -41,6 +41,8 @@ public enum Command: Sendable, Equatable {
 public struct HaloState: Sendable, Equatable {
     public enum Mode: String, Sendable {
         case hidden
+        /// Stopped with a fist: an open palm starts again.
+        case stopped
         /// Open palm seen, waiting for the engage hold to finish.
         case arming
         case hover
@@ -48,6 +50,8 @@ public struct HaloState: Sendable, Equatable {
         case dragging
         case rightPressed
         case scrolling
+        /// Three fingers raised, waiting for the hand to move.
+        case swiping
         case zooming
     }
 

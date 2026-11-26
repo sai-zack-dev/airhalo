@@ -39,7 +39,7 @@ final class HaloOverlay: NSObject {
 
     func update(_ newState: HaloState) {
         state = newState
-        let shouldShow = newState.mode != .hidden
+        let shouldShow = newState.style != nil
         if shouldShow != isShown { setShown(shouldShow) }
         guard shouldShow else { return }
         redraw()
@@ -124,32 +124,35 @@ extension HaloState {
     var style: HaloStyle? {
         let max = HaloStyle.maxRadius, min = HaloStyle.minRadius
         switch mode {
-        case .hidden: return nil
+        case .hidden, .stopped: return nil
         case .arming: return HaloStyle(radius: max, color: .white, strokeEnd: CGFloat(armingProgress))
         case .hover: return HaloStyle(radius: max - (max - min) * CGFloat(pinchProgress))
         case .pressed: return HaloStyle(radius: min, filled: true)
         case .dragging: return HaloStyle(radius: min + 3, color: .systemOrange, filled: true)
         case .rightPressed: return HaloStyle(radius: min, color: .systemPurple, filled: true)
         case .scrolling: return HaloStyle(radius: max - 6, color: .systemBlue, dashed: true)
+        case .swiping: return HaloStyle(radius: max - 6, color: .systemGreen, dashed: true)
         case .zooming: return HaloStyle(radius: max, color: .systemYellow, dashed: true)
         }
     }
 
     /// Engaged: the pointer follows the hand.
-    var isEngaged: Bool { mode != .hidden && mode != .arming }
+    var isEngaged: Bool { style != nil && mode != .arming }
 }
 
 extension HaloState.Mode {
     /// What the hand is doing, in a few words.
     var label: String {
         switch self {
-        case .hidden: "Show an open palm to start"
-        case .arming: "Hold your palm…"
+        case .hidden: "Show your hand and hold it still to start"
+        case .stopped: "Stopped: show an open palm to start again"
+        case .arming: "Hold still…"
         case .hover: "Ready: move to point"
         case .pressed: "Click"
         case .dragging: "Dragging"
         case .rightPressed: "Right click"
         case .scrolling: "Scrolling"
+        case .swiping: "Three fingers: move to swipe"
         case .zooming: "Zooming"
         }
     }

@@ -35,11 +35,34 @@ import Testing
     #expect(try pose(.openPalm()).openPalm)
     #expect(try pose(.fist()).fist)
     #expect(try pose(.twoFinger()).twoFinger)
+    #expect(try pose(.threeFinger()).threeFinger)
     #expect(try pose(.pinching(.index)).indexPinched)
     let middle = try pose(.pinching(.middle))
     #expect(middle.middlePinched && !middle.indexPinched)
     let relaxed = try pose(.relaxed())
-    #expect(!relaxed.openPalm && !relaxed.fist && !relaxed.twoFinger && !relaxed.indexPinched)
+    #expect(!relaxed.openPalm && !relaxed.fist && !relaxed.twoFinger && !relaxed.threeFinger && !relaxed.indexPinched)
+    // Two fingers bent toward the camera look shorter, but still count as raised.
+    #expect(try pose(DemoHand(fingers: [.relaxed, .relaxed, .folded, .folded])).twoFinger)
+}
+
+@Test func hiddenFingertipsAreNeitherRaisedNorFolded() throws {
+    // The back of the hand faces the camera: the tracker can't see the fingertips.
+    var hand = DemoHand.relaxed().make()
+    for finger in Finger.allCases { hand.points[finger.tip.rawValue].confidence = 0 }
+    hand.points[Joint.thumbTip.rawValue].confidence = 0
+    let metrics = try #require(HandMetrics(hand: hand), "the hand is still tracked")
+    var classifier = PoseClassifier()
+    let pose = classifier.classify(metrics, settings: BrainSettings())
+    #expect(!pose.fist, "hidden fingers must not look like a fist (that would stop AirHalo)")
+    #expect(!pose.indexPinched && !pose.twoFinger)
+}
+
+@Test func threeFingersCountWhenTheFoldedLittleFingerIsHidden() throws {
+    // Folding the little finger usually tucks its tip behind the palm or thumb.
+    var hand = DemoHand.threeFinger().make()
+    hand.points[Joint.littleTip.rawValue].confidence = 0
+    var classifier = PoseClassifier()
+    #expect(classifier.classify(try #require(HandMetrics(hand: hand)), settings: BrainSettings()).threeFinger)
 }
 
 @Test func lowConfidenceHandIsIgnored() {
@@ -50,31 +73,32 @@ import Testing
 
 // MARK: - Engaging (no accidental input)
 
-@Test func restingHandNeverMovesThePointer() {
+@Test func aHandPassingThroughOrAFistNeverEngages() {
     var session = Session()
-    // A relaxed hand drifting around, then a fist: neither may engage.
-    session.run(3) { t in [.relaxed(at: Vec2(0.7 + 0.3 * t, 0.5 + 0.1 * sin(t * 12)))] }
+    session.run(2) { t in [.relaxed(at: Vec2(0.4 + 1.0 * t, 0.5))] }  // moving steadily across the view
     session.run(2) { t in [.fist(at: Vec2(1.0 - 0.2 * t, 0.6))] }
     #expect(session.commands.isEmpty)
     #expect(session.lastHalo.mode == .hidden)
 }
 
-@Test func openPalmMustBeHeldToEngage() {
+@Test func aRelaxedHandHeldStillEngages() {
     var session = Session()
-    session.hold(0.2, .openPalm())
+    session.hold(0.3, .relaxed())
     #expect(session.lastHalo.mode == .arming)
     #expect(session.lastHalo.armingProgress > 0.5)
-    session.hold(0.2, .openPalm())
+    session.hold(0.2, .relaxed())
     #expect(session.lastHalo.mode == .hover)
 }
 
-@Test func fistDisengages() {
+@Test func afterAFistOnlyAnOpenPalmStartsAgain() {
     var session = Session()
     session.engage()
-    session.hold(0.7, .fist())
-    #expect(session.lastHalo.mode == .hidden)
-    session.run(0.5) { t in [.relaxed(at: Vec2(0.9 + 0.2 * t, 0.5))] }
-    #expect(session.commands.isEmpty)
+    session.hold(0.9, .fist())
+    #expect(session.lastHalo.mode == .stopped)
+    session.hold(1.0, .relaxed())
+    #expect(session.commands.isEmpty, "a relaxed hand right after stopping stays stopped")
+    session.hold(0.5, .openPalm())
+    #expect(session.lastHalo.mode == .hover)
 }
 
 // MARK: - Pointer
@@ -178,6 +202,20 @@ import Testing
     #expect(session.summary.leftClicks == 0)
 }
 
+@Test func formingTheScrollPoseNeverRightClicks() {
+    var session = Session()
+    session.engage()
+    // On the way into the scroll pose the middle tip passes the thumb, ring and little folded...
+    session.hold(0.3, DemoHand(fingers: [.extended, .extended, .folded, .folded], pinch: .middle))
+    // ...or the thumb brushes it for a moment with the hand relaxed.
+    session.hold(0.05, .pinching(.middle))
+    session.hold(0.3, .twoFinger())
+    session.run(0.5) { t in [.twoFinger(at: Vec2(0.9, 0.5 + 0.1 * t))] }
+    #expect(session.summary.rightClicks == 0)
+    #expect(!session.commands.contains(.buttonDown(.right, clickCount: 1)))
+    #expect(session.summary.scrolls == 1)
+}
+
 @Test func twoHandsInViewNeverClick() {
     var session = Session()
     session.engage()
@@ -206,6 +244,38 @@ import Testing
     #expect(session.summary.scrolls == 1)
 }
 
+@Test func bendingTwoFingersTowardTheCameraScrolls() {
+    var session = Session()
+    session.engage()
+    session.hold(0.3, .twoFinger())
+    // The palm stays put; only the fingers bend (they look shorter to the camera).
+    session.hold(0.4, DemoHand(fingers: [.relaxed, .relaxed, .folded, .folded]))
+    let total = session.commands.reduce(0.0) { sum, command in
+        if case let .scroll(_, dy, .changed) = command { return sum + dy }
+        return sum
+    }
+    #expect(total > 100, "fingertips moving down scroll like the hand moving down")
+}
+
+@Test func scrollingNeverRightClicksEvenWhenTheMiddleFingerTouchesTheThumb() {
+    var session = Session()
+    session.engage()
+    session.hold(0.3, .twoFinger())
+    session.run(0.3) { t in [.twoFinger(at: Vec2(0.9, 0.5 + 0.05 * t))] }
+    // Bending the fingers brings the middle tip to the thumb, which looks like a right click.
+    let bent = DemoHand(center: Vec2(0.9, 0.55), fingers: [.extended, .extended, .folded, .folded], pinch: .middle)
+    session.hold(0.5, bent)
+    // The scroll ends (another finger comes up) while the thumb still touches the middle tip.
+    session.hold(0.5, DemoHand(center: Vec2(0.9, 0.55), fingers: [.extended, .extended, .extended, .folded], pinch: .middle))
+    session.hold(0.5, .relaxed(at: Vec2(0.9, 0.55)))
+    #expect(session.summary.rightClicks == 0)
+    #expect(session.summary.scrolls == 1)
+    // Once the thumb has moved away, a real right click works again.
+    session.hold(0.15, .pinching(.middle, at: Vec2(0.9, 0.55)))
+    session.hold(0.2, .relaxed(at: Vec2(0.9, 0.55)))
+    #expect(session.summary.rightClicks == 1)
+}
+
 @Test func fastScrollCoastsAfterLettingGo() {
     var session = Session()
     session.engage()
@@ -216,7 +286,7 @@ import Testing
     #expect(session.commands.contains(.scroll(dx: 0, dy: 0, phase: .momentumEnded)))
 }
 
-// MARK: - Zoom and flicks
+// MARK: - Zoom and swipes
 
 @Test func pullingTwoPinchingHandsApartZoomsIn() {
     var session = Session()
@@ -228,68 +298,50 @@ import Testing
     #expect(session.summary.leftClicks == 0)
 }
 
-@Test func fastFlickSwitchesSpaceAndKeepsThePointerStill() {
+@Test func slowThreeFingerSwipeSwitchesSpaceOnceAndKeepsThePointerStill() {
     var session = Session(settings: .trackpadStyle)
     session.engage(at: Vec2(1.1, 0.5))
-    session.run(0.2) { t in [.openPalm(at: Vec2(1.1 - 0.5 * t, 0.5))] }  // fast flick to the left
-    session.hold(0.3, .openPalm(at: Vec2(0.6, 0.5)))
+    session.hold(0.3, .threeFinger(at: Vec2(1.1, 0.5)))
+    session.run(1.5) { t in [.threeFinger(at: Vec2(1.1 - 0.6 * t, 0.5))] }  // slowly left, far
     #expect(session.summary.actions == [.spaceRight: 1])
-    #expect(abs(session.totalMove.x) < 60)
+    #expect(session.totalMove == .zero)
 }
 
-@Test func flickUpAndDownOpenMissionControlAndAppExpose() {
+@Test func threeFingersUpAndDownOpenMissionControlAndAppExpose() {
     var session = Session()
-    session.engage(at: Vec2(0.9, 0.6))
-    session.run(0.2) { t in [.openPalm(at: Vec2(0.9, 0.6 - 0.4 * t))] }  // fast flick up
-    session.hold(0.7, .openPalm(at: Vec2(0.9, 0.2)))
-    session.run(0.2) { t in [.openPalm(at: Vec2(0.9, 0.2 + 0.4 * t))] }  // fast flick down
-    session.hold(0.3, .openPalm(at: Vec2(0.9, 0.6)))
+    session.engage(at: Vec2(0.9, 0.7))
+    session.hold(0.3, .threeFinger(at: Vec2(0.9, 0.7)))
+    session.run(1.0) { t in [.threeFinger(at: Vec2(0.9, 0.7 - 0.3 * t))] }
+    session.hold(0.3, .relaxed(at: Vec2(0.9, 0.4)))  // relax: like lifting off a trackpad
+    session.hold(0.3, .threeFinger(at: Vec2(0.9, 0.4)))
+    session.run(1.0) { t in [.threeFinger(at: Vec2(0.9, 0.4 + 0.3 * t))] }
     #expect(session.summary.actions == [.missionControl: 1, .appExpose: 1])
 }
 
-@Test func droppingTheHandOutOfViewIsNotAFlick() {
-    var session = Session()
-    session.engage(at: Vec2(0.9, 0.5))
-    session.run(0.2) { t in [.openPalm(at: Vec2(0.9, 0.5 + 0.4 * t))] }  // fast drop...
-    session.run(1.2) { _ in [] }                                           // ...and gone
-    #expect(session.summary.actions.isEmpty)
-}
-
-@Test func aFlickSurvivesAMissedFrame() {
+@Test func aThreeFingerSwipeSurvivesBlurryFrames() {
     var session = Session()
     session.engage(at: Vec2(1.1, 0.5))
-    session.run(0.2) { t in [.openPalm(at: Vec2(1.1 - 0.5 * t, 0.5))] }
-    session.run(0.1) { _ in [] }  // motion blur: the tracker loses the hand briefly
-    session.hold(0.3, .openPalm(at: Vec2(0.6, 0.5)))
+    session.hold(0.3, .threeFinger(at: Vec2(1.1, 0.5)))
+    session.run(1.0) { t in [abs(t - 0.5) < 0.05 ? .relaxed(at: Vec2(1.1 - 0.4 * t, 0.5)) : .threeFinger(at: Vec2(1.1 - 0.4 * t, 0.5))] }
+    session.run(0.1) { _ in [] }  // and the tracker loses the hand briefly
     #expect(session.summary.actions == [.spaceRight: 1])
 }
 
-@Test func twoFingerFlickSidewaysGoesBack() {
+@Test func slowTwoFingerSwipeSidewaysGoesBack() {
     var session = Session()
     session.engage()
     session.hold(0.3, .twoFinger())
-    session.run(0.2) { t in [.twoFinger(at: Vec2(0.9 + 0.5 * t, 0.5))] }  // fast flick to the right
-    session.hold(0.3, .twoFinger(at: Vec2(1.4, 0.5)))
-    #expect(session.summary.actions == [.back: 1])
-    #expect(!session.commands.contains { if case .scroll(_, _, .momentum) = $0 { return true }; return false })
-}
-
-@Test func blurryShortTwoFingerFlickStillGoesBack() {
-    var session = Session()
-    session.engage()
-    session.hold(0.3, .twoFinger())
-    // A shorter flick (about 1.2 hand scales) whose middle frames blur into a relaxed hand.
-    session.run(0.2) { t in [t > 0.3 && t < 0.6 ? .relaxed(at: Vec2(0.9 + 0.24 * t, 0.5)) : .twoFinger(at: Vec2(0.9 + 0.24 * t, 0.5))] }
-    session.hold(0.3, .twoFinger(at: Vec2(1.14, 0.5)))
+    session.run(1.0) { t in [.twoFinger(at: Vec2(0.9 + 0.3 * t, 0.5))] }
     #expect(session.summary.actions == [.back: 1])
 }
 
-@Test func twoFingerFlickWorksBeforeScrollingStarts() {
+@Test func movingAnOpenHandNeverSwipes() {
     var session = Session()
-    session.engage()
-    session.run(0.2) { t in [.twoFinger(at: Vec2(0.9 - 0.3 * t, 0.5))] }  // raise two fingers and flick left at once
-    session.hold(0.3, .twoFinger(at: Vec2(0.6, 0.5)))
-    #expect(session.summary.actions == [.forward: 1])
+    session.engage(at: Vec2(1.1, 0.5))
+    session.run(0.3) { t in [.openPalm(at: Vec2(1.1 - 0.5 * t, 0.5))] }  // fast
+    session.run(0.3) { t in [.openPalm(at: Vec2(0.6, 0.5 + 0.4 * t))] }
+    session.run(2.0) { t in [.relaxed(at: Vec2(0.6 + 0.5 * t, 0.9 - 0.5 * t))] }
+    #expect(session.summary.actions.isEmpty)
 }
 
 @Test func aBlurryFrameDoesNotEndScrolling() {
@@ -301,24 +353,15 @@ import Testing
     #expect(!session.commands.contains(.scroll(dx: 0, dy: 0, phase: .ended)))
 }
 
-@Test func disabledFlicksDoNothing() {
+@Test func disabledSwipesDoNothing() {
     var settings = BrainSettings()
     settings.swipeEnabled = false
     settings.overviewSwipeEnabled = false
     var session = Session(settings: settings)
     session.engage(at: Vec2(1.1, 0.6))
-    session.run(0.2) { t in [.openPalm(at: Vec2(1.1 - 0.5 * t, 0.6))] }
-    session.hold(0.7, .openPalm(at: Vec2(0.6, 0.6)))
-    session.run(0.2) { t in [.openPalm(at: Vec2(0.6, 0.6 - 0.4 * t))] }
-    session.hold(0.3, .openPalm(at: Vec2(0.6, 0.2)))
+    session.hold(0.3, .threeFinger(at: Vec2(1.1, 0.6)))
+    session.run(1.0) { t in [.threeFinger(at: Vec2(1.1 - 0.5 * t, 0.6))] }
     #expect(session.summary.actions.isEmpty)
-}
-
-@Test func slowSidewaysMovementDoesNotSwitchSpace() {
-    var session = Session()
-    session.engage(at: Vec2(1.1, 0.5))
-    session.run(2.0) { t in [.openPalm(at: Vec2(1.1 - 0.5 * t, 0.5))] }
-    #expect(session.summary.spaceSwitches == 0)
 }
 
 // MARK: - Safety
@@ -327,7 +370,7 @@ import Testing
     var session = Session()
     session.engage()
     session.hold(0.5, .pinching(.index))
-    session.run(1.2) { _ in [] }
+    session.run(1.6) { _ in [] }
     #expect(session.commands.last == .buttonUp(.left, clickCount: 1))
     #expect(session.lastHalo.mode == .hidden)
 }
@@ -337,9 +380,9 @@ import Testing
     session.engage()
     session.hold(0.5, .pinching(.index))
     #expect(session.engine.releaseAll() == [.buttonUp(.left, clickCount: 1)])
-    // After a pause the user has to engage again.
+    // After a pause the user has to engage again: a moving hand doesn't.
     session.commands.removeAll()
-    session.run(0.5) { t in [.relaxed(at: Vec2(0.9 + 0.1 * t, 0.5))] }
+    session.run(0.5) { t in [.relaxed(at: Vec2(0.9 + 0.3 * t, 0.5))] }
     #expect(session.commands.isEmpty)
 }
 

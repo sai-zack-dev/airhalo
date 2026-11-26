@@ -37,7 +37,11 @@ public struct DemoHand: Sendable {
         DemoHand(center: center, fingers: [.extended, .extended, .folded, .folded])
     }
 
-    public static func pinching(_ kind: Pinch = .index, at center: Vec2 = Vec2(0.9, 0.5)) -> DemoHand {
+    public static func threeFinger(at center: Vec2 = Vec2(0.9, 0.5)) -> DemoHand {
+        DemoHand(center: center, fingers: [.extended, .extended, .extended, .folded])
+    }
+
+        public static func pinching(_ kind: Pinch = .index, at center: Vec2 = Vec2(0.9, 0.5)) -> DemoHand {
         DemoHand(center: center, pinch: kind)
     }
 

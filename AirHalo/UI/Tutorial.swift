@@ -26,19 +26,19 @@ enum Gesture: CaseIterable {
 
     var howTo: String {
         switch self {
-        case .start: "Show an open palm to the camera and hold it still until the ring fills."
-        case .move: "Move your open hand around. The dot follows it."
+        case .start: "Raise your hand in front of the camera, palm facing it, relaxed, and hold it still until the ring fills."
+        case .move: "Move your hand around. Keep it relaxed: no need to open it wide. The dot follows it."
         case .click: "Touch your thumb and index finger together, then let go."
         case .doubleClick: "Pinch thumb and index finger twice, quickly."
         case .drag: "Pinch thumb and index finger, keep pinching while you move, then let go."
         case .rightClick: "Touch your thumb and middle finger together, then let go."
-        case .scroll: "Raise only your index and middle finger, then move your hand up or down."
-        case .pageSwipe: "Raise index and middle finger, then flick your hand quickly to the right (back) or left (forward)."
+        case .scroll: "Raise your index and middle finger. Move your hand up or down, or bend the two fingers toward the camera and back."
+        case .pageSwipe: "Raise index and middle finger, then move your hand sideways: right goes back, left goes forward. Slowly is fine."
         case .zoom: "Pinch with both hands, then pull them apart (zoom in) or together (zoom out)."
-        case .switchSpace: "Flick your open hand quickly to the left or right."
-        case .missionControl: "Flick your open hand quickly upward to see all windows."
-        case .appExpose: "Flick your open hand quickly downward to see this app's windows."
-        case .stop: "Make a fist and hold it, or drop your hand out of view."
+        case .switchSpace: "Raise three fingers (index, middle, ring). Tip: hold your little finger down with your thumb. Then move your hand left or right. Relax your hand to swipe again."
+        case .missionControl: "Raise three fingers, palm facing the camera, and move your hand straight up to see all windows."
+        case .appExpose: "Raise three fingers, palm facing the camera, and move your hand straight down to see this app's windows."
+        case .stop: "Make a fist and hold it, or drop your hand out of view. Show an open palm to start again."
         }
     }
 
@@ -49,40 +49,40 @@ enum Gesture: CaseIterable {
         func at(_ hand: DemoHand, _ dx: Double = 0, _ dy: Double = 0) -> [DemoHand] {
             [hand.with(center: mid + Vec2(dx, dy), size: 0.32)]
         }
-        let open = DemoHand.openPalm(), pinch = DemoHand.pinching(.index), two = DemoHand.twoFinger()
-        let f = Self.flick(t)
+        let open = DemoHand.openPalm(), relaxed = DemoHand.relaxed(), pinch = DemoHand.pinching(.index)
+        let two = DemoHand.twoFinger(), three = DemoHand.threeFinger()
+        let bent = DemoHand(fingers: [.relaxed, .relaxed, .folded, .folded])
         func during(_ ranges: ClosedRange<Double>...) -> Bool { ranges.contains { $0.contains(t) } }
+        // Swipes: raise the fingers, move slowly, relax, and come back.
+        let s = t < 0.8 ? Self.ease((t - 0.25) / 0.45) : 1 - Self.ease((t - 0.8) / 0.2)
+        func swipe(_ pose: DemoHand) -> DemoHand { during(0.12...0.75) ? pose : relaxed }
 
         switch self {
-        case .start: return at(open)
-        case .move: return at(open, 0.25 * sin(2 * .pi * t), 0.08 * sin(4 * .pi * t))
+        case .start: return at(relaxed)
+        case .move: return at(relaxed, 0.25 * sin(2 * .pi * t), 0.08 * sin(4 * .pi * t))
         case .click: return at(during(0.4...0.55) ? pinch : open)
         case .doubleClick: return at(during(0.3...0.4, 0.5...0.6) ? pinch : open)
         case .drag:
             let x = 0.3 * Self.ease((t - 0.3) / 0.4) - 0.15
             return at(during(0.2...0.8) ? pinch : open, x)
         case .rightClick: return at(during(0.4...0.55) ? .pinching(.middle) : open)
-        case .scroll: return at(two, 0, 0.1 * sin(2 * .pi * t))
-        case .pageSwipe: return at(two, 0.3 * f - 0.15)
+        case .scroll:  // first the hand moves down and up, then only the fingers bend
+            return t < 0.5 ? at(two, 0, 0.1 * sin(4 * .pi * t)) : at(during(0.6...0.7, 0.8...0.9) ? bent : two)
+        case .pageSwipe: return at(swipe(two), 0.3 * s - 0.15)
         case .zoom:
             let gap = 0.3 + 0.07 * sin(2 * .pi * t)
             return [DemoHand.pinching(.index).with(center: mid + Vec2(gap, 0), size: 0.22),
                     DemoHand.pinching(.index).with(center: mid - Vec2(gap, 0), size: 0.22, isLeft: true)]
-        case .switchSpace: return at(open, 0.15 - 0.3 * f)
-        case .missionControl: return at(open, 0, 0.1 - 0.2 * f)
-        case .appExpose: return at(open, 0, 0.2 * f - 0.1)
-        case .stop: return at(t < 0.45 ? open : .fist())
+        case .switchSpace: return at(swipe(three), 0.15 - 0.3 * s)
+        case .missionControl: return at(swipe(three), 0, 0.1 - 0.2 * s)
+        case .appExpose: return at(swipe(three), 0, 0.2 * s - 0.1)
+        case .stop: return at(t < 0.45 ? relaxed : .fist())
         }
     }
 
     private static func ease(_ x: Double) -> Double {
         let x = min(max(x, 0), 1)
         return x * x * (3 - 2 * x)
-    }
-
-    /// Still, then a quick move, a pause, and a slow way back: the shape of a flick.
-    private static func flick(_ t: Double) -> Double {
-        t < 0.7 ? ease((t - 0.35) / 0.12) : 1 - ease((t - 0.7) / 0.3)
     }
 
     /// Steps for gestures turned off in Settings are left out of the tutorial.
@@ -124,7 +124,7 @@ struct Tutorial {
     /// The current step's gesture was done.
     private(set) var isDone = false
     private(set) var halo = HaloState.hidden
-    /// The last flick or zoom seen, so you can tell what a movement was taken for.
+    /// The last swipe or zoom seen, so you can tell what a movement was taken for.
     private(set) var lastAction: SystemAction?
     /// Where the practice dot is, each axis 0...1.
     private(set) var dot = CGPoint(x: 0.5, y: 0.5)

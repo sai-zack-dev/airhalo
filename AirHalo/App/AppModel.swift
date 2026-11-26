@@ -24,15 +24,29 @@ struct AppSettings: Codable, Equatable {
         "Cisco-Systems.Spark",
     ]
 
+    /// Bump when gesture tuning defaults change. Saved tuning is then dropped, keeping only
+    /// what the user can change in the app, so they get the new tuning.
+    static let tuningVersion = 4
+    var tuningVersion = AppSettings.tuningVersion
+    private static let userBrainKeys: Set = [
+        "pointerMode", "sensitivity", "smoothing", "pinchClose", "pinchOpen", "scrollEnabled", "scrollGain",
+        "naturalScroll", "zoomEnabled", "swipeEnabled", "overviewSwipeEnabled", "pageSwipeEnabled",
+    ]
+
     static let storageKey = "AirHalo.settings.v1"
 
     /// Saved values laid over the defaults, so settings added in a new version
     /// don't throw away the ones the user already saved.
     static func load() -> AppSettings {
         guard let saved = UserDefaults.standard.data(forKey: storageKey),
-              let savedJSON = try? JSONSerialization.jsonObject(with: saved),
-              let defaultsJSON = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(AppSettings())),
-              let merged = try? JSONSerialization.data(withJSONObject: merge(defaultsJSON, savedJSON)),
+              var savedJSON = try? JSONSerialization.jsonObject(with: saved) as? [String: Any],
+              let defaultsJSON = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(AppSettings()))
+        else { return AppSettings() }
+        if savedJSON["tuningVersion"] as? Int != tuningVersion, let brain = savedJSON["brain"] as? [String: Any] {
+            savedJSON["brain"] = brain.filter { userBrainKeys.contains($0.key) }
+            savedJSON["tuningVersion"] = nil
+        }
+        guard let merged = try? JSONSerialization.data(withJSONObject: merge(defaultsJSON, savedJSON)),
               let settings = try? JSONDecoder().decode(AppSettings.self, from: merged)
         else { return AppSettings() }
         return settings
@@ -85,6 +99,9 @@ final class AppModel {
 
     // Status
     var cameraRunning = false
+    /// Goes up each time the camera (re)starts, so camera views re-apply their settings
+    /// to the new video connection.
+    var cameraStarts = 0
     var cameraError: String?
     var pauseReason: PauseReason?
     var halo = HaloState.hidden
@@ -139,6 +156,6 @@ final class AppModel {
     var menuBarSymbol: String {
         if !settings.enabled || !permissionsOK { return "hand.raised.slash" }
         if pauseReason != nil { return "pause.circle" }
-        return halo.mode == .hidden || halo.mode == .arming ? "hand.raised" : "hand.raised.fill"
+        return halo.isEngaged ? "hand.raised.fill" : "hand.raised"
     }
 }

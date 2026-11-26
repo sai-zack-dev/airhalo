@@ -90,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     self.model.cameraRunning = error == nil
+                    if error == nil { self.model.cameraStarts += 1 }
                     self.model.cameraError = error?.localizedDescription
                     self.updateActive()
                 }
